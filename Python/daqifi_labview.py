@@ -304,11 +304,14 @@ def recording_to_tdms(path, tdms_path):
     table = numpy.array(rows)
     with TdmsWriter(str(tdms_path)) as writer:
         writer.write_segment([
-            ChannelObject("Recording", name, table[:, i],
-                          {"unit_string": "s"} if i == 0 else
-                          {"unit_string": "V"} if name.endswith(" (V)") else {})
-            for i, name in enumerate(names)])
+            ChannelObject("Recording", name, table[:, i], _unit_property(name)) for i, name in enumerate(names)])
     return len(rows)
+
+
+def _unit_property(name):
+    """A name ends with its unit, such as (V) or (raw counts). In "Temp (AI3)" it is the input."""
+    unit = re.search(r" \(([^()]+)\)$", name)
+    return {"unit_string": unit[1]} if unit and not re.fullmatch(r"AI\d+", unit[1]) else {}
 
 
 def _read(path):

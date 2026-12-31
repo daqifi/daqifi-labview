@@ -210,6 +210,16 @@ def test_an_export_with_a_decimal_comma(tmp_path):
     assert lv.read_recording(path) == [[0.0, 1.5], [0.01, -2.25]]
 
 
+def test_an_export_with_other_units_when_the_clocks_change(tmp_path):
+    path = tmp_path / "export.csv"
+    path.write_text("Time,AI5 (raw counts),Temp (AI3)\n2026-11-01T01:59:59.0000000-06:00,2048,1\n"
+                    "2026-11-01T01:00:00.0000000-07:00,2049,2\n")
+    assert lv.read_recording(path) == [[0.0, 2048.0, 1.0], [1.0, 2049.0, 2.0]]
+    assert lv.recording_columns(path) == "Time (s)\tAI5 (raw counts)\tTemp (AI3)"
+    assert [lv._unit_property(name) for name in lv.recording_columns(path).split("\t")] == [
+        {"unit_string": "s"}, {"unit_string": "raw counts"}, {}]
+
+
 def test_a_file_that_changed_is_read_again(tmp_path):
     path = tmp_path / "export.csv"
     path.write_text("Relative Time (s),B:1:AI0\n0.0,1\n")
