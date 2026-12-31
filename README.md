@@ -19,6 +19,10 @@ outputs. They connect over USB or over the network.
 
 ## Start with a demo
 
+> **The VIs that read inputs need firmware older than 3.4.3.** That version changed the JSON that the device sends, and
+> these VIs still expect the old names. The VIs for digital outputs and PWM use commands that newer firmware still has.
+> To read inputs with current firmware, use [DAQiFi Python](https://github.com/daqifi/daqifi-python-core).
+
 | Demo | What it shows |
 | --- | --- |
 | **Read 1 Analog Input on Demand** | One value each time you ask |
