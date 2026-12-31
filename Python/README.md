@@ -75,11 +75,14 @@ Read often enough. `samples_waiting` says how many samples you have not read, an
 DAQiFi app exports. It returns a 2D array like the one of `read_samples`. `recording_columns` returns the names of
 the columns, with a tab between them. **Spreadsheet String To Array** makes an array of them.
 
+When the digital lines were recorded, there are 16 more columns, `DIO0 (0/1)` to `DIO15 (0/1)`, with 0 or 1. A value
+that is missing in the file is `NaN`.
+
 A `.bin` file has no calibration in it. For a Nyquist 1, the values are converted with its nominal range of 0 to
 5 V. A name that ends in `(code)` means that the file does not say how to convert its values to volts.
 
 To work with the recording in LabVIEW without Python, or in DIAdem, make a TDMS file of it with
-`recording_to_tdms`. It needs one more package: `py -3.11 -m pip install npTDMS`.
+`recording_to_tdms`. It never writes over a file that exists. It needs one more package: `py -3.11 -m pip install npTDMS`.
 
 ## All functions
 

@@ -8,6 +8,7 @@ It needs the package "daqifi" (pip install daqifi), and "npTDMS" for recording_t
 """
 
 import csv
+import io
 import math
 import os
 import re
@@ -19,6 +20,12 @@ INPUTS = 16
 LINES = 16
 #: The most samples that wait for read_samples. The oldest go first, and count as missing.
 WAITING = 500_000
+
+#: Added to the digital lines of a recording, to tell lines that are all low from no lines.
+_RECORDED = 1 << 20
+_NOT_VOLTS = (
+    "The board sends the codes of its converter, not volts. Send it the command "
+    "CONFigure:ADC:USECal 1, for example with a serial terminal, then try again.")
 
 _open = None        # the open board, a _Session
 _recording = None   # the last file that was read: (its identity, columns, rows)
@@ -35,10 +42,15 @@ class _Session:
         self.first = None           # the time of the first sample
         self.last = None
         self.missing = 0
+        self.problem = ""           # why the values are not volts
 
     def on_sample(self, sample):
         """Runs in the thread that reads the port."""
         with self.arrived:
+            if sample.units not in ("volts", "millivolts"):     # the package made volts of both
+                self.problem = _NOT_VOLTS
+                self.arrived.notify_all()
+                return
             if self.first is None:
                 self.first = sample.timestamp
             elif self.last is not None:
@@ -83,6 +95,15 @@ def _line(line):
     if not 0 <= int(line) < count:
         raise ValueError(f"There is no digital line {line}. The lines are 0 to {count - 1}.")
     return _session().device.digital_io[int(line)]
+
+
+def _ask_number(device, question):
+    """The whole number that the board answers, or None when its firmware does not know the question."""
+    reply = device._comm.send_query(question).strip()
+    if re.fullmatch(r"\d+", reply):
+        return int(reply)
+    device.drain_errors()
+    return None
 
 
 def _tell(device, command):
@@ -193,20 +214,29 @@ def start_stream(channels, rate):
     if int(rate) < 1:
         raise ValueError("The rate is at least 1 sample in a second.")
     _tell(session.device, f"ENABle:VOLTage:DC {sum(1 << channel for channel in wanted)}")
+    if _ask_number(session.device, "CONFigure:ADC:USECal?") == 2:
+        raise RuntimeError(_NOT_VOLTS)
+    # With 0 decimals the board sends whole millivolts, and the stream does not say so.
+    whole = _ask_number(session.device, "CONFigure:VOLTage:PRECision?") == 0
+
+    session.problem = ""
     session.channels = wanted
     session.period = 1.0 / int(rate)
     session.waiting.clear()
     session.first = session.last = None
     session.missing = 0
-    stream = session.device.create_stream(wanted, sample_rate=int(rate))
+    stream = session.device.create_stream(wanted, sample_rate=int(rate),
+                                          integer_units="millivolts" if whole else None)
     session.stream = stream
     try:
         stream.start(callback=session.on_sample)
         # A board that refuses says so in a line that the stream skips. So wait for a sample.
         end = time.monotonic() + 2 + 2 * session.period
         with session.arrived:
-            while session.first is None and time.monotonic() < end:
+            while session.first is None and not session.problem and time.monotonic() < end:
                 session.arrived.wait(0.1)
+        if session.problem:
+            raise RuntimeError(session.problem)
         if session.first is None:
             raise RuntimeError("The board sent no samples. Check the rate, and that no other program uses it.")
     except BaseException as error:
@@ -234,6 +264,8 @@ def read_samples(count, timeout_s=10.0):
     with session.arrived:
         while len(session.waiting) < count:
             left = end - time.monotonic()
+            if session.problem:
+                raise RuntimeError(session.problem)
             if session.stream.state.name == "ERROR":
                 raise RuntimeError("The connection to the board broke. Check the cable, then open it again.")
             if left <= 0:
@@ -292,19 +324,28 @@ def recording_columns(path):
 
 
 def recording_to_tdms(path, tdms_path):
-    """Write a recording to a TDMS file, for LabVIEW and DIAdem. Returns the number of samples."""
+    """Write a recording to a new TDMS file, for LabVIEW and DIAdem. Returns the number of samples.
+
+    When there is a file with that name already, this is an error and the file stays as it is.
+    """
     try:
         import numpy
         from nptdms import ChannelObject, TdmsWriter
     except ImportError as error:
         raise RuntimeError("Install npTDMS for this: pip install npTDMS") from error
-    if os.path.exists(tdms_path) and os.path.samefile(path, tdms_path):
-        raise ValueError("The new file has the name of the recording.")
     names, rows = _read(path)
     table = numpy.array(rows)
-    with TdmsWriter(str(tdms_path)) as writer:
-        writer.write_segment([
-            ChannelObject("Recording", name, table[:, i], _unit_property(name)) for i, name in enumerate(names)])
+    try:
+        file = open(tdms_path, "xb")
+    except FileExistsError as error:
+        raise FileExistsError(f'There is a file "{tdms_path}" already. Give the new file another name.') from error
+    try:
+        with file, TdmsWriter(file) as writer:
+            writer.write_segment([
+                ChannelObject("Recording", name, table[:, i], _unit_property(name)) for i, name in enumerate(names)])
+    except BaseException:
+        os.remove(tdms_path)        # half a file, and this call made it
+        raise
     return len(rows)
 
 
@@ -332,8 +373,55 @@ def _read(path):
     return _recording[1], _recording[2]
 
 
+def _open_card(path, options):
+    """The package's session of a file, with _RECORDED added to each value of the digital lines.
+
+    The package gives 0 both for lines that are low and for a sample without lines.
+    """
+    from daqifi.sdcard import SdCardFileParserFactory
+
+    with open(path, "rb") as file:
+        data = file.read()
+    kind = os.path.splitext(path)[1].lower()
+    if kind == ".bin":
+        return SdCardFileParserFactory.parse_stream(io.BytesIO(_mark_messages(data)), os.path.basename(path), options)
+    text = data.decode("utf-8-sig", "replace")
+
+    def mark(match):
+        return match[1] + str(int(match[2]) + _RECORDED)
+
+    if kind == ".json":
+        text = re.sub(r'(\{\s*"ts":\s*\d+,\s*"mask":\s*\d+,\s*"val":\s*)(\d+)', mark, text)
+    elif re.search(r"(?m)^[^#\r\n]*\bdio_val\s*$", text[:4096]):
+        text = re.sub(r"(?m)^([\d.,+-]*,)(\d+)(?=\r?$)", mark, text)
+    return SdCardFileParserFactory.parse_stream(io.StringIO(text), os.path.basename(path), options)
+
+
+def _mark_messages(data):
+    from daqifi._internal.proto.DaqifiOutMessage_pb2 import DaqifiOutMessage
+    from daqifi.communication import ProtobufMessageParser
+
+    end = b"__END_OF_FILE__"            # the board's sign for the end of a transfer
+    if data.endswith(end):
+        data = data[:-len(end)]
+    messages, _ = ProtobufMessageParser(DaqifiOutMessage.FromString, line_end_is_noise=True).parse_messages(data)
+    out = bytearray()
+    for inbound in messages:
+        message = inbound.data
+        if message.digital_data:
+            message.digital_data = message.digital_data[:2].ljust(2, b"\0") + (_RECORDED >> 16).to_bytes(1, "little")
+        body = message.SerializeToString()
+        size = len(body)
+        while size > 127:
+            out.append(size & 127 | 128)
+            size >>= 7
+        out.append(size)
+        out += body
+    return bytes(out)
+
+
 def _read_card(path, start):
-    from daqifi.sdcard import SdCardDeviceConfiguration, SdCardFileParserFactory, SdCardParseOptions
+    from daqifi.sdcard import SdCardDeviceConfiguration, SdCardParseOptions
 
     options = SdCardParseOptions()
     stated = re.search(rb'(?m)^# Units: *(\w+)|"units": *"(\w+)"', start)
@@ -343,7 +431,7 @@ def _read_card(path, start):
     unit = "V"
     if path.lower().endswith(".bin"):
         options.analog_channels = _channels_of(start)
-        session = SdCardFileParserFactory.parse_file(path, options)
+        session = _open_card(path, options)
         config = session.device_config
         if config is not None and not config.resolution:
             if config.device_part_number != "Nq1":
@@ -354,9 +442,9 @@ def _read_card(path, start):
                     analog_port_count=INPUTS, digital_port_count=LINES,
                     timestamp_frequency=config.timestamp_frequency, resolution=4096,
                     port_range=(5.0,) * INPUTS)
-                session = SdCardFileParserFactory.parse_file(path, options)
+                session = _open_card(path, options)
     else:
-        session = SdCardFileParserFactory.parse_file(path, options)
+        session = _open_card(path, options)
 
     entries = list(session.samples)
     if not entries:
@@ -370,7 +458,7 @@ def _read_card(path, start):
         numbers.update(range(len(entry.analog_values)) if named is None else named)
     numbers = sorted(numbers)
     column = {number: i for i, number in enumerate(numbers, 1)}
-    lines = [i for i in range(LINES) if any(entry.digital_data >> i & 1 for entry in entries)]
+    has_lines = any(entry.digital_data & _RECORDED for entry in entries)
 
     rows = []
     for entry in entries:
@@ -379,8 +467,11 @@ def _read_card(path, start):
         for number, value in zip(range(len(entry.analog_values)) if named is None else named,
                                  entry.analog_values):
             row[column[number]] = float(value)
-        rows.append(row + [float(entry.digital_data >> i & 1) for i in lines])
-    names = ["Time (s)"] + [f"AI{n} ({unit})" for n in numbers] + [f"DIO{i} (0/1)" for i in lines]
+        if has_lines:
+            known = entry.digital_data & _RECORDED
+            row += [float(entry.digital_data >> i & 1) if known else math.nan for i in range(LINES)]
+        rows.append(row)
+    names = ["Time (s)"] + [f"AI{n} ({unit})" for n in numbers] + [f"DIO{i} (0/1)" for i in range(LINES if has_lines else 0)]
     return names, rows
 
 

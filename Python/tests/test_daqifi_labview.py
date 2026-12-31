@@ -72,6 +72,27 @@ def test_voltages_come_in_the_order_that_was_asked(board):
     assert board._enabled == {2}
 
 
+def test_whole_millivolts_become_volts(board):
+    board.decimals = 0
+    board.volts = lambda channel, seconds: 1.25
+    lv.open_board(board.port)
+    assert lv.read_voltages([0]) == [1.25]
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_codes_are_never_called_volts(board):
+    lv.open_board(board.port)
+    board.calibration = 2
+    with pytest.raises(RuntimeError, match="not volts"):
+        lv.read_voltages([0])
+    # Whole numbers that the board does not explain are refused too.
+    board.calibration, board.decimals = 0, None
+    board._json_value = lambda volts: 1250
+    with pytest.raises(RuntimeError, match="not volts"):
+        lv.read_voltages([0])
+    assert not board.is_streaming
+
+
 def test_a_stream_gives_every_sample_once(board):
     lv.open_board(board.port)
     lv.start_stream([1, 0], 500)
@@ -85,7 +106,7 @@ def test_a_stream_gives_every_sample_once(board):
     assert is_labview(rows)
     assert rows[0][0] == 0
     assert all(abs(row[0] - i / 500) < 1e-6 for i, row in enumerate(rows))
-    assert abs(rows[100][2] - rows[0][2]) > 0.5     # 0.2 s of a sine wave of 1 Hz
+    assert max(row[2] for row in rows) > 4.4 and min(row[2] for row in rows) < 0.6      # 1 s of a sine wave of 1 Hz
 
 
 def test_lost_samples_are_counted(board):
@@ -238,5 +259,59 @@ def test_tdms(tmp_path):
     assert [channel.name for channel in group.channels()] == ["Time (s)", "AI0 (V)", "AI1 (V)", "AI2 (V)"]
     assert list(group["AI1 (V)"][:]) == [row[2] for row in lv.read_recording(source)]
     assert group["AI1 (V)"].properties["unit_string"] == "V"
-    with pytest.raises(ValueError):
-        lv.recording_to_tdms(str(target), str(target))
+    before = target.read_bytes()
+    with pytest.raises(FileExistsError, match="another name"):
+        lv.recording_to_tdms(str(RECORDINGS / "app_export_relative.csv"), str(target))
+    assert target.read_bytes() == before
+
+
+HEAD = "# Device: Nyquist 1\n# Timestamp Tick Rate: 1000 Hz\n# Units: V\n"
+
+
+def test_digital_lines_that_are_all_low_are_kept(tmp_path):
+    nptdms = pytest.importorskip("nptdms")
+    path = tmp_path / "log.csv"
+    path.write_text(HEAD + "ain0_ts,ain0_val,dio_ts,dio_val\n10,1.5,10,0\n20,1.6,,\n30,1.7,30,0\n")
+    names = lv.recording_columns(path).split("\t")
+    assert names[1:3] == ["AI0 (V)", "DIO0 (0/1)"] and len(names) == 18
+    rows = lv.read_recording(path)
+    assert rows[0][1:] == [1.5] + [0.0] * 16 and rows[2][2:] == [0.0] * 16
+    assert all(math.isnan(value) for value in rows[1][2:])
+    lv.recording_to_tdms(path, tmp_path / "log.tdms")
+    assert list(nptdms.TdmsFile.read(tmp_path / "log.tdms")["Recording"]["DIO15 (0/1)"][:])[::2] == [0.0, 0.0]
+
+
+def test_a_recording_without_digital_lines_has_no_columns_for_them(tmp_path):
+    nptdms = pytest.importorskip("nptdms")
+    path = tmp_path / "log.csv"
+    path.write_text(HEAD + "ain0_ts,ain0_val\n10,1.5\n20,1.6\n")
+    assert lv.recording_columns(path) == "Time (s)\tAI0 (V)"
+    lv.recording_to_tdms(path, tmp_path / "log.tdms")
+    assert len(nptdms.TdmsFile.read(tmp_path / "log.tdms")["Recording"].channels()) == 2
+
+
+def test_digital_lines_of_the_other_formats(tmp_path):
+    path = tmp_path / "log.json"
+    path.write_text('{"meta":{"dev":"Nyquist 1","tick_hz":1000,"units":"V"}}\n'
+                    '{"ts":10,"ai":[{"ch":0, "val":1.5}],"di":[{"ts":0, "mask":65535, "val":0}]}\n'
+                    '{"ts":20,"ai":[{"ch":0, "val":1.6}],"di":[{"ts":0, "mask":65535, "val":4}]}\n')
+    rows = lv.read_recording(path)
+    assert rows[0][1:] == [1.5] + [0.0] * 16
+    assert rows[1][1:] == [1.6, 0.0, 0.0, 1.0] + [0.0] * 13
+
+    from daqifi._internal.proto.DaqifiOutMessage_pb2 import DaqifiOutMessage
+
+    path = tmp_path / "log.bin"
+    data = b""
+    for message in (
+            DaqifiOutMessage(timestamp_freq=1000, device_pn="Nq1", device_fw_rev="3.10.0", analog_in_port_num=16),
+            DaqifiOutMessage(msg_time_stamp=10, analog_in_data=[2048], digital_data=b"\0\0"),
+            DaqifiOutMessage(msg_time_stamp=20, analog_in_data=[1024]),
+            DaqifiOutMessage(msg_time_stamp=30, analog_in_data=[1024], digital_data=b"\0\x80")):
+        body = message.SerializeToString()
+        data += bytes([len(body)]) + body
+    path.write_bytes(data + b"__END_OF_FILE__")
+    rows = lv.read_recording(path)
+    assert rows[0][1:] == [2.5] + [0.0] * 16
+    assert math.isnan(rows[1][2])
+    assert rows[2][1:] == [1.25] + [0.0] * 15 + [1.0]

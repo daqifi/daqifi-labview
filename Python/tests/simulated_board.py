@@ -57,6 +57,10 @@ class SimulatedBoard:
         self._power = 0
         #: The board refuses a stream while the card is on, so that no recording is written over.
         self.card = True
+        #: CONFigure:ADC:USECal. With 2 the stream has the codes of the converter.
+        self.calibration = 0
+        #: CONFigure:VOLTage:PRECision. With 0 the stream has whole millivolts.
+        self.decimals = 4
         #: Leaves out one sample in this many.
         self.lose_one_in = 0
         self._count = 0
@@ -157,6 +161,13 @@ class SimulatedBoard:
             self._start_stream(int(value))
         elif name == "SYSTEM:POWER:STATE":
             self._power = int(value)
+        elif name == "CONFIGURE:ADC:USECAL?":
+            self._send(str(self.calibration))
+        elif name == "CONFIGURE:VOLTAGE:PRECISION?":
+            if self.decimals is None:           # firmware that does not know the question
+                self._refuse(-113, "Undefined header")
+            else:
+                self._send(str(self.decimals))
         elif name == "SYSTEM:POWER:STATE?":
             self._send(str(self._power))
         elif name == "SYSTEM:STORAGE:SD:ENABLE":
@@ -237,8 +248,13 @@ class SimulatedBoard:
             return
         self._send(json.dumps({
             "ts": int(seconds * TICK_HZ) % 2**32,
-            "ai": [{"ch": c, "val": round(self.volts(c, seconds), 4)} for c in sorted(self._enabled)],
+            "ai": [{"ch": c, "val": self._json_value(self.volts(c, seconds))} for c in sorted(self._enabled)],
         }))
+
+    def _json_value(self, volts: float):
+        if self.calibration == 2:
+            return round(volts / RANGE * RESOLUTION)
+        return round(volts, 4) if self.decimals else round(volts * 1000)
 
 
 def main() -> int:
