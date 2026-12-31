@@ -1,0 +1,42 @@
+# The Python module for LabVIEW. LabVIEW itself is not on these computers, so the VIs are not tested.
+name: Python module
+
+on:
+  pull_request:
+    paths: ["Python/**", ".github/workflows/python.yml"]
+  push:
+    branches: [master]
+    paths: ["Python/**", ".github/workflows/python.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, python: "3.13", architecture: x64 }
+          - { os: windows-latest, python: "3.10", architecture: x64 }
+          # 32-bit LabVIEW needs 32-bit Python.
+          - { os: windows-latest, python: "3.11", architecture: x86 }
+    defaults:
+      run:
+        working-directory: Python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: ${{ matrix.architecture }}
+      - run: python -m pip install -r requirements.txt pytest
+      - run: python -m pip install npTDMS
+        if: matrix.architecture == 'x64'
+      - name: Look for boards, as the guide does
+        run: python -c "import daqifi_labview as d; print(repr(d.find_boards()))"
+      - run: python -m pytest tests -v
