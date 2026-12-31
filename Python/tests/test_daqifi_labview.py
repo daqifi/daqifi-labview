@@ -163,6 +163,7 @@ def test_a_refused_start_leaves_the_board_usable(board):
     ("sd_csv_firmware_3_10_0.csv", "Time (s)\tAI0 (V)\tAI1 (V)\tAI2 (V)", 490, 100),
     ("sd_csv_firmware_p4_sample.csv", "Time (s)\tAI0 (V)\tAI1 (V)\tAI2 (V)\tAI3 (V)", 434, 200),
     ("sd_csv_pattern_raw.csv", "Time (s)\tAI0 (code)\tAI1 (code)\tAI2 (code)\tAI3 (code)", 435, 200),
+    ("sd_json_firmware_sample.json", "Time (s)\tAI0 (code)\tAI1 (code)\tAI2 (code)\tAI3 (code)", 216, 100),
 ])
 @pytest.mark.filterwarnings("ignore")
 def test_recordings_of_the_card(name, columns, count, rate):

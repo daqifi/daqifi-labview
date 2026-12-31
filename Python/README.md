@@ -3,9 +3,8 @@
 `daqifi_labview.py` lets LabVIEW read voltages, stream, set digital outputs and open recordings. Your block
 diagram calls its functions with the Python Node, which is part of LabVIEW. The board connects by USB.
 
-**State:** the functions are tested with a simulated board and with recordings from real boards, on Linux. They
-have not run inside LabVIEW, on Windows or with a real board yet. Please
-[open an issue](https://github.com/daqifi/daqifi-labview/issues) when something does not work for you.
+**This module is in beta.** Please [open an issue](https://github.com/daqifi/daqifi-labview/issues) when something
+does not work for you.
 
 ## Install
 
