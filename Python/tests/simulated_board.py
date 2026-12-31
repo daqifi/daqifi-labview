@@ -59,6 +59,8 @@ class SimulatedBoard:
         self.card = True
         #: CONFigure:ADC:USECal. With 2 the stream has the codes of the converter.
         self.calibration = 0
+        #: What it answers to the question for it, when that is something else.
+        self.calibration_reply = ""
         #: CONFigure:VOLTage:PRECision. With 0 the stream has whole millivolts.
         self.decimals = 4
         #: Leaves out one sample in this many.
@@ -162,7 +164,7 @@ class SimulatedBoard:
         elif name == "SYSTEM:POWER:STATE":
             self._power = int(value)
         elif name == "CONFIGURE:ADC:USECAL?":
-            self._send(str(self.calibration))
+            self._send(self.calibration_reply or str(self.calibration))
         elif name == "CONFIGURE:VOLTAGE:PRECISION?":
             if self.decimals is None:           # firmware that does not know the question
                 self._refuse(-113, "Undefined header")

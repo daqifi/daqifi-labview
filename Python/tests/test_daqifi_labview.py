@@ -85,6 +85,11 @@ def test_codes_are_never_called_volts(board):
     board.calibration = 2
     with pytest.raises(RuntimeError, match="not volts"):
         lv.read_voltages([0])
+    # A mode that can't be read, with 0 decimals: 2048 is 2.5 V here, and not 2.048 V.
+    board.calibration_reply, board.decimals = "?", 0
+    with pytest.raises(RuntimeError, match="not volts"):
+        lv.read_voltages([0])
+    board.calibration_reply = ""
     # Whole numbers that the board does not explain are refused too.
     board.calibration, board.decimals = 0, None
     board._json_value = lambda volts: 1250

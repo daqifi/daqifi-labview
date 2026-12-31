@@ -214,10 +214,12 @@ def start_stream(channels, rate):
     if int(rate) < 1:
         raise ValueError("The rate is at least 1 sample in a second.")
     _tell(session.device, f"ENABle:VOLTage:DC {sum(1 << channel for channel in wanted)}")
-    if _ask_number(session.device, "CONFigure:ADC:USECal?") == 2:
+    mode = _ask_number(session.device, "CONFigure:ADC:USECal?")
+    if mode == 2:
         raise RuntimeError(_NOT_VOLTS)
-    # With 0 decimals the board sends whole millivolts, and the stream does not say so.
-    whole = _ask_number(session.device, "CONFigure:VOLTage:PRECision?") == 0
+    # With 0 decimals the board sends whole millivolts, and the stream does not say so. Believe it
+    # only when the board also said that it sends volts (0 or 1): codes are whole numbers, too.
+    whole = mode in (0, 1) and _ask_number(session.device, "CONFigure:VOLTage:PRECision?") == 0
 
     session.problem = ""
     session.channels = wanted
