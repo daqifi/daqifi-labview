@@ -26,7 +26,8 @@ does not work for you.
    py -3.11 -c "import daqifi_labview as d; print(d.find_boards())"
    ```
 
-Only one program can use a USB port at a time, so close the DAQiFi app first.
+`find_boards` sends nothing to a board, so it also lists one that another program uses. Only one program can use a USB
+port at a time, so close the DAQiFi app before you open the board.
 
 ## Wire a call
 
@@ -106,7 +107,8 @@ Channels are a 1D array of I32. Rates, counts and lines are I32.
 | `recording_columns` | path (string) | string |
 | `recording_to_tdms` | path, new path (strings) | I32: the number of samples |
 
-`set_digital` makes the line an output, and `read_digital` makes it an input.
+`set_digital` makes the line an output, and `read_digital` makes it an input. A high output is about 5 V, not 3.3 V, so
+check first that the part you connect can take it.
 
 If you have a path in LabVIEW, convert it with **Path To String** first.
 

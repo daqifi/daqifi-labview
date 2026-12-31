@@ -123,10 +123,14 @@ def _tell(device, command):
 
 
 def find_boards():
-    """The ports with a DAQiFi board on USB, one in each line. Empty when there is none."""
+    """The ports with a DAQiFi board on USB, one in each line. Empty when there is none.
+
+    This reads only the USB IDs. It opens no port and sends nothing, so a board that another
+    program uses is not disturbed, and is in the list too.
+    """
     from daqifi import DeviceFinder
 
-    return "\n".join(info.port for info in DeviceFinder.discover())
+    return "\n".join(DeviceFinder.get_serial_ports())
 
 
 def open_board(port, stop_running=False):
@@ -245,11 +249,13 @@ def start_stream(channels, rate):
         session.stream = None
         try:
             stream.stop()
-            reasons = [reason for reason in session.device.drain_errors() if reason]
+            # The package cuts the quotation mark at the end off.
+            reasons = [reason + '"' * (reason.count('"') % 2)
+                       for reason in map(str, session.device.drain_errors()) if reason]
         except Exception:
             reasons = []        # the first error says more
         if reasons:
-            raise RuntimeError(f"The board did not start the stream: {'; '.join(map(str, reasons))}") from error
+            raise RuntimeError(f"The board did not start the stream: {'; '.join(reasons)}") from error
         raise
     return int(rate)
 

@@ -175,10 +175,18 @@ def test_wrong_numbers_are_refused(board):
         lv.set_digital(0, True)
 
 
+def test_boards_are_found_without_opening_a_port(board, monkeypatch):
+    from daqifi import DeviceFinder
+
+    monkeypatch.setattr(DeviceFinder, "get_serial_ports", staticmethod(lambda: ["COM5", "COM7"]))
+    monkeypatch.setattr(DeviceFinder, "_identify_device", None)     # this one opens the port
+    assert lv.find_boards() == "COM5\nCOM7"
+
+
 def test_a_refused_start_leaves_the_board_usable(board):
     lv.open_board(board.port)
     board.card = True
-    with pytest.raises(RuntimeError, match="Execution error"):
+    with pytest.raises(RuntimeError, match='-200,"Execution error"$'):
         lv.start_stream([0], 100)
     board.card = False
     assert len(lv.record([0], 100, 0.1)) == 10
