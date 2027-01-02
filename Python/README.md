@@ -72,8 +72,8 @@ Read often enough. `samples_waiting` says how many samples you have not read, an
 
 ## Open a recording
 
-`read_recording` opens the `.bin`, `.csv` and `.json` files of the board's SD card, and the CSV files that the
-DAQiFi app exports. It returns a 2D array like the one of `read_samples`. `recording_columns` returns the names of
+`read_recording` opens the `.bin`, `.csv` and `.json` files of the board's SD card, the CSV files that the
+DAQiFi app exports, and those that [DAQiFi Live](https://live.daqifi.com) saves. It returns a 2D array like the one of `read_samples`. `recording_columns` returns the names of
 the columns, with a tab between them. **Spreadsheet String To Array** makes an array of them.
 
 When the digital lines were recorded, there are 16 more columns, `DIO0 (0/1)` to `DIO15 (0/1)`, with 0 or 1. A value

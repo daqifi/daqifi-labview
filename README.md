@@ -20,7 +20,7 @@ current firmware, and it is in beta.
 3. [Wire your first call](Python/README.md#wire-a-call), then [read voltages](Python/README.md#read-voltages) or
    [draw a live graph](Python/README.md#draw-a-live-graph).
 
-You can also [open a recording](Python/README.md#open-a-recording) from the SD card or from the DAQiFi app, with no device
+You can also [open a recording](Python/README.md#open-a-recording) from the SD card, the DAQiFi app or DAQiFi Live, with no device
 connected.
 
 ## The older VIs

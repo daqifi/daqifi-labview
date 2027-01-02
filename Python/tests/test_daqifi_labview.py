@@ -238,6 +238,16 @@ def test_exports_of_the_app(name):
     assert rows[0][6] == 1e300
 
 
+@pytest.mark.parametrize("time", ["time_s", "time_s simulated"])
+def test_a_file_of_daqifi_live(tmp_path, time):
+    path = tmp_path / "daqifi-2027-01-02.csv"
+    path.write_text(f'{time},"AI0 Pump, left (V)",AI3 (V),DIO0 Door\n0.000000,1.5,4.8828,0\n0.010000,,4.8816,1\n')
+    assert lv.recording_columns(path).split("\t") == ["Time (s)", "AI0 Pump, left (V)", "AI3 (V)", "DIO0 Door"]
+    rows = lv.read_recording(path)
+    assert is_labview(rows)
+    assert rows[0] == [0.0, 1.5, 4.8828, 0.0] and rows[1][0] == 0.01 and math.isnan(rows[1][1])
+
+
 def test_an_export_with_a_decimal_comma(tmp_path):
     path = tmp_path / "export.csv"
     path.write_text("Relative Time (s);B:1:AI0\n0,0000000;1,5\n0,0100000;-2,25\n", encoding="utf-8-sig")
