@@ -318,7 +318,7 @@ def record(channels, rate, seconds):
 
 
 def read_recording(path):
-    """A recording from the SD card (.bin, .csv, .json) or a CSV file of the DAQiFi app, as a table.
+    """A recording from the SD card (.bin, .csv, .json) or a CSV file of the DAQiFi app or DAQiFi Live.
 
     The first column is the time in seconds since the first sample. The others are named by
     recording_columns. A value that is missing in the file is NaN.
@@ -373,7 +373,7 @@ def _read(path):
         with open(path, "rb") as file:
             start = file.read(4096)
         header = re.sub(rb"^\xef\xbb\xbf", b"", start)
-        app = re.match(rb'"?(Relative Time \(s\)|Time)"?([,;\t])', header)
+        app = re.match(rb'"?(Relative Time \(s\)|time_s(?: simulated)?|Time)"?([,;\t])', header)
         names, rows = _read_app_export(path, app) if app else _read_card(path, start)
         if not rows:
             raise ValueError(f'The file "{path}" has no samples.')
